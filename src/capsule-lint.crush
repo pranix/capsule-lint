@@ -1,0 +1,251 @@
+// capsule-lint.crush — mini registry-entry validator, written in Crush.
+// Uses three capsule libraries: toml (parse), semver (version checks),
+// template (render the per-entry verdict line).
+//
+// Usage:
+//   crush-run run -L <toml-crush/src> -L <semver-crush/src> -L <template-crush/src> \
+//     --fs --fs-root <registry-root> --max-steps 50000000 \
+//     src/capsule-lint.crush packages/<name>.toml [packages/<name>.toml ...]
+// Exit 0 if every entry passes, 1 otherwise. No writes, no network.
+//
+// Note: a failed capability call is fatal in Crush (ruling 5 / CRUSH-464:
+// CapFailed is never swallowed by try/catch), so a missing file is checked
+// with fs.exists BEFORE fs.read — otherwise one missing file aborts the
+// whole run and the remaining entries go unchecked.
+
+import toml
+import semver
+import template
+
+fn is_lower(ch) {
+    let c = conv.ord(ch)
+    return c >= 97 && c <= 122
+}
+
+fn is_digit(ch) {
+    let c = conv.ord(ch)
+    return c >= 48 && c <= 57
+}
+
+fn is_hex_lower_or_digit(ch) {
+    let c = conv.ord(ch)
+    return (c >= 48 && c <= 57) || (c >= 97 && c <= 102)
+}
+
+fn has(arr, target) {
+    let i = 0
+    while i < len(arr) {
+        if arr[i] == target { return true }
+        i = i + 1
+    }
+    return false
+}
+
+fn valid_pkg_name(name) {
+    let n = len(name)
+    if n < 3 || n > 48 { return false }
+    if !is_lower(name[0]) { return false }
+    let i = 1
+    while i < n {
+        let ch = name[i]
+        if !is_lower(ch) && !is_digit(ch) && ch != "-" && ch != "_" { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn valid_github_url(url) {
+    if !str.starts_with(url, "https://github.com/") { return false }
+    if str.ends_with(url, ".git") { return false }
+    let rest = str.substring(url, 19, len(url))
+    let parts = str.split(rest, "/")
+    if len(parts) != 2 { return false }
+    if len(parts[0]) == 0 || len(parts[1]) == 0 { return false }
+    return true
+}
+
+fn valid_rev(rev) {
+    if len(rev) != 40 { return false }
+    let i = 0
+    while i < 40 {
+        if !is_hex_lower_or_digit(rev[i]) { return false }
+        i = i + 1
+    }
+    return true
+}
+
+fn basename(path) {
+    let last = -1
+    let i = 0
+    while i < len(path) {
+        if path[i] == "/" { last = i }
+        i = i + 1
+    }
+    if last < 0 { return path }
+    return str.substring(path, last + 1, len(path))
+}
+
+fn stem_of(path) {
+    let base = basename(path)
+    if str.ends_with(base, ".toml") {
+        return str.substring(base, 0, len(base) - 5)
+    }
+    return base
+}
+
+// Safe optional string field: missing keys throw on direct index in Crush,
+// so check presence first via toml.map_has.
+fn opt_str(m, key) {
+    if !toml.map_has(m, key) { return "" }
+    if conv.type_of(m[key]) != "string" { return "" }
+    return m[key]
+}
+
+fn get_str(doc, key) {
+    let r = toml.toml_get(doc, key)
+    if !r["ok"] { return "" }
+    if conv.type_of(r["value"]) != "string" { return "" }
+    return r["value"]
+}
+
+// Validate one entry's parsed doc. Returns an array of error strings (empty = pass).
+fn check_entry(doc, stem) {
+    let errors = []
+    let categories = ["parsing", "crypto", "utilities", "testing", "cli", "data", "web", "templates", "graphics", "system", "ai"]
+
+    let name = get_str(doc, "name")
+    if len(name) == 0 {
+        errors.push("missing name")
+    } else {
+        if name != stem {
+            errors.push("name `" + name + "` does not match filename `" + stem + ".toml`")
+        }
+        if !valid_pkg_name(name) {
+            errors.push("invalid name `" + name + "` (must match ^[a-z][a-z0-9_-]{2,47}$)")
+        }
+    }
+    if len(get_str(doc, "repo")) == 0 {
+        errors.push("missing repo")
+    } else {
+        if !valid_github_url(get_str(doc, "repo")) {
+            errors.push("repo must be canonical https://github.com/<owner>/<repo> without .git")
+        }
+    }
+    if len(get_str(doc, "description")) == 0 { errors.push("missing description") }
+    if len(get_str(doc, "license")) == 0 { errors.push("missing license") }
+    if len(get_str(doc, "submitted_by")) == 0 { errors.push("missing submitted_by") }
+    let category = get_str(doc, "category")
+    if len(category) == 0 {
+        errors.push("missing category")
+    } else {
+        if !has(categories, category) { errors.push("unknown category `" + category + "`") }
+    }
+
+    let vr = toml.toml_get(doc, "versions")
+    if !vr["ok"] {
+        errors.push("missing [[versions]]")
+        return errors
+    }
+    let versions = vr["value"]
+    if conv.type_of(versions) != "array" || len(versions) == 0 {
+        errors.push("[[versions]] must be a non-empty array")
+        return errors
+    }
+    let prev = {}
+    let have_prev = false
+    let latest = ""
+    let i = 0
+    while i < len(versions) {
+        let v = versions[i]
+        if conv.type_of(v) != "map" {
+            errors.push("versions[" + conv.to_str(i) + "] is not a table")
+            i = i + 1
+            continue
+        }
+        let vstr = opt_str(v, "version")
+        let sv = semver.semver_parse(vstr)
+        let ok_version = sv["ok"]
+        if !ok_version {
+            errors.push("versions[" + conv.to_str(i) + "] bad version `" + vstr + "`: " + sv["error"])
+        }
+        let tag = opt_str(v, "tag")
+        if tag != "v" + vstr && tag != vstr {
+            errors.push("versions[" + conv.to_str(i) + "] tag `" + tag + "` does not match version `" + vstr + "`")
+        }
+        let rev = opt_str(v, "rev")
+        if !valid_rev(rev) {
+            errors.push("versions[" + conv.to_str(i) + "] rev must be a 40-char lowercase hex SHA")
+        }
+        if toml.map_has(v, "min_crush") {
+            let mc = semver.semver_parse(opt_str(v, "min_crush"))
+            if !mc["ok"] {
+                errors.push("versions[" + conv.to_str(i) + "] bad min_crush `" + opt_str(v, "min_crush") + "`: " + mc["error"])
+            }
+        }
+        if ok_version {
+            if have_prev {
+                let c = semver.semver_cmp(prev, sv["value"])
+                if c >= 0 {
+                    errors.push("versions out of order: `" + semver.semver_format(prev) + "` before `" + vstr + "` (must strictly increase)")
+                }
+            }
+            prev = sv["value"]
+            have_prev = true
+            latest = vstr
+        }
+        i = i + 1
+    }
+    return errors
+}
+
+fn main() {
+    let args = sys.args()
+    if len(args) == 0 {
+        io.print("usage: capsule-lint.crush <entry.toml> [entry.toml ...]")
+        io.print("  validates capsule registry entries (name, repo, category, versions as semver)")
+        sys.exit(1)
+    }
+    let failed = 0
+    let passed = 0
+    let i = 0
+    while i < len(args) {
+        let path = args[i]
+        let stem = stem_of(path)
+        // A failed capability call is fatal (ruling 5 / CRUSH-464): a
+        // try/catch around fs.read never runs. Check existence first so a
+        // missing file is a per-entry FAIL and the rest still get checked.
+        if !fs.exists(path) {
+            io.print("FAIL " + stem + ": cannot read " + path + ": file does not exist")
+            failed = failed + 1
+            i = i + 1
+            continue
+        }
+        let text = fs.read(path)
+        let parsed = toml.toml_parse(text)
+        if !parsed["ok"] {
+            io.print("FAIL " + stem + ": toml parse error: " + parsed["error"])
+            failed = failed + 1
+            i = i + 1
+            continue
+        }
+        let doc = parsed["value"]
+        let errors = check_entry(doc, stem)
+        if len(errors) > 0 {
+            io.print("FAIL " + stem + ": " + str.join(errors, "; "))
+            failed = failed + 1
+        } else {
+            let vr = toml.toml_get(doc, "versions")
+            let n = len(vr["value"])
+            let last = vr["value"][n - 1]["version"]
+            let ctx = {}
+            ctx["name"] = stem
+            ctx["count"] = conv.to_str(n)
+            ctx["latest"] = last
+            io.print(template.template_render("{{name}}: PASS ({{count}} versions, latest {{latest}})", ctx))
+            passed = passed + 1
+        }
+        i = i + 1
+    }
+    io.print(conv.to_str(passed) + " passed, " + conv.to_str(failed) + " failed")
+    if failed > 0 { sys.exit(1) }
+}

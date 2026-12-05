@@ -1,0 +1,18 @@
+# deliberately broken entry for capsule-lint negative testing
+name = "Bad_Name"
+repo = "https://github.com/nixpt/toml-crush.git"
+description = "broken on purpose"
+license = "MIT"
+category = "not-a-category"
+submitted_by = "bro"
+
+[[versions]]
+version = "1.0"
+tag = "v2.0.0"
+rev = "ABCDEF"
+min_crush = "banana"
+
+[[versions]]
+version = "0.1.0"
+tag = "v0.1.0"
+rev = "0123456789abcdef0123456789abcdef01234567"

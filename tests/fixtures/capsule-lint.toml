@@ -1,0 +1,14 @@
+# valid registry entry fixture for capsule-lint tests
+name = "capsule-lint"
+repo = "https://github.com/pranix/capsule-lint"
+description = "Mini registry-entry validator written in Crush."
+license = "MIT OR Apache-2.0"
+category = "cli"
+submitted_by = "pranix"
+
+[[versions]]
+version = "0.1.0"
+tag = "v0.1.0"
+rev = "0123456789abcdef0123456789abcdef01234567"
+min_crush = "0.13.0"
+capabilities = ["fs.exists", "fs.read"]

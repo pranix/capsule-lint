@@ -1,0 +1,26 @@
+[capsule]
+name        = "capsule-lint"
+version     = "0.1.0"
+description = "Mini registry-entry validator written in Crush: checks name, repo, category, versions, tags, and revs in a capsules registry entry."
+entry       = "src/capsule-lint.crush"
+language    = "crush"
+category    = "dev-tool"
+
+[capabilities]
+required = ["fs.exists", "fs.read"]
+optional = []
+
+[[dependencies]]
+name = "toml"
+git = "https://github.com/nixpt/toml-crush"
+tag = "v0.1.0"
+
+[[dependencies]]
+name = "semver"
+git = "https://github.com/nixpt/semver-crush"
+tag = "v0.1.0"
+
+[[dependencies]]
+name = "template"
+git = "https://github.com/nixpt/template-crush"
+tag = "v0.1.0"
