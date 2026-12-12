@@ -45,7 +45,7 @@ echo "$OUT"
 echo "$OUT" | grep -qF "capsule-lint: PASS (1 versions, latest 0.1.0)" || { echo "FAIL: good fixture must PASS"; exit 1; }
 echo "$OUT" | grep -qF "1 passed, 0 failed" || { echo "FAIL: good fixture summary wrong"; exit 1; }
 
-echo "--- bad entry fails with all 8 errors ---"
+echo "--- bad entry fails with all 12 errors ---"
 set +e
 OUT="$(LINT "$FIXTURES" bad.toml)"
 RC=$?
@@ -54,7 +54,7 @@ echo "$OUT"
 [ "$RC" -eq 1 ] || { echo "FAIL: bad fixture must exit 1 (got $RC)"; exit 1; }
 echo "$OUT" | grep -qF "FAIL bad:" || { echo "FAIL: bad fixture must report FAIL bad:"; exit 1; }
 SEMI="$(echo "$OUT" | grep 'FAIL bad:' | tr -cd ';' | wc -c)"
-[ "$SEMI" -eq 7 ] || { echo "FAIL: bad fixture must list 8 errors (7 separators, got $SEMI)"; exit 1; }
+[ "$SEMI" -eq 11 ] || { echo "FAIL: bad fixture must list 12 errors (11 separators, got $SEMI)"; exit 1; }
 echo "$OUT" | grep -qF "0 passed, 1 failed" || { echo "FAIL: bad fixture summary wrong"; exit 1; }
 
 echo "--- missing file mid-list reports and continues ---"
