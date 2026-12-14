@@ -182,6 +182,32 @@ fn check_entry(doc, stem) {
                 errors.push("versions[" + conv.to_str(i) + "] bad min_crush `" + opt_str(v, "min_crush") + "`: " + mc["error"])
             }
         }
+        // The hub schema requires both fields in every [[versions]] entry
+        // (ver_req in capsules-hub registry.crush); CI rejects entries
+        // without them, so catch that here instead.
+        if !toml.map_has(v, "yanked") {
+            errors.push("versions[" + conv.to_str(i) + "] yanked is required and must be a boolean")
+        } else {
+            if conv.type_of(v["yanked"]) != "bool" {
+                errors.push("versions[" + conv.to_str(i) + "] yanked is required and must be a boolean")
+            }
+        }
+        if !toml.map_has(v, "capabilities") {
+            errors.push("versions[" + conv.to_str(i) + "] capabilities is required (array of strings, [] for zero-cap)")
+        } else {
+            let caps = v["capabilities"]
+            let caps_ok = conv.type_of(caps) == "array"
+            if caps_ok {
+                let j = 0
+                while j < len(caps) {
+                    if conv.type_of(caps[j]) != "string" { caps_ok = false }
+                    j = j + 1
+                }
+            }
+            if !caps_ok {
+                errors.push("versions[" + conv.to_str(i) + "] capabilities must be an array of strings")
+            }
+        }
         if ok_version {
             if have_prev {
                 let c = semver.semver_cmp(prev, sv["value"])
