@@ -1,6 +1,6 @@
 [capsule]
 name        = "capsule-lint"
-version     = "0.1.0"
+version     = "0.1.1"
 description = "Mini registry-entry validator written in Crush: checks name, repo, category, versions, tags, and revs in a capsules registry entry."
 entry       = "src/capsule-lint.crush"
 language    = "crush"
