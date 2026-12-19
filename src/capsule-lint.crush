@@ -41,22 +41,33 @@ fn has(arr, target) {
     return false
 }
 
+// Char-wise on purpose (here and in valid_rev / basename below):
+// len() counts bytes on 0.13.0 and chars in the next release, while
+// string indexing / str.char_at are char-wise in both. Looping
+// i < len(s) over s[i] overruns and crashes on multi-byte text under
+// 0.13.0; walking char_at until "" is correct under both unit regimes
+// with no runtime probe.
 fn valid_pkg_name(name) {
-    let n = len(name)
-    if n < 3 || n > 48 { return false }
-    if !is_lower(name[0]) { return false }
+    let first = str.char_at(name, 0)
+    if first == "" || !is_lower(first) { return false }
+    let n = 1
     let i = 1
-    while i < n {
-        let ch = name[i]
+    while true {
+        let ch = str.char_at(name, i)
+        if ch == "" { break }
         if !is_lower(ch) && !is_digit(ch) && ch != "-" && ch != "_" { return false }
+        n = n + 1
         i = i + 1
     }
-    return true
+    return n >= 3 && n <= 48
 }
 
 fn valid_github_url(url) {
     if !str.starts_with(url, "https://github.com/") { return false }
     if str.ends_with(url, ".git") { return false }
+    // 19 is the ASCII prefix length, identical in byte and char units,
+    // and len(url) as the end bound is self-consistent in both, so this
+    // substring is safe even with a non-ASCII owner/repo after it.
     let rest = str.substring(url, 19, len(url))
     let parts = str.split(rest, "/")
     if len(parts) != 2 { return false }
@@ -65,29 +76,52 @@ fn valid_github_url(url) {
 }
 
 fn valid_rev(rev) {
-    if len(rev) != 40 { return false }
+    // Char-wise: a 40-byte rev containing a multi-byte char has fewer
+    // than 40 chars, so the old len()==40 gate plus rev[i] loop crashed
+    // instead of rejecting it.
+    let n = 0
     let i = 0
-    while i < 40 {
-        if !is_hex_lower_or_digit(rev[i]) { return false }
+    while true {
+        let ch = str.char_at(rev, i)
+        if ch == "" { break }
+        if !is_hex_lower_or_digit(ch) { return false }
+        n = n + 1
         i = i + 1
     }
-    return true
+    return n == 40
 }
 
 fn basename(path) {
+    // Rebuild char by char after the last "/": feeding a char index
+    // into substring mixes units (bytes on 0.13.0, chars next release)
+    // and the old i < len(path) scan overran path[i] on multi-byte
+    // paths, crashing before any check ran.
     let last = -1
     let i = 0
-    while i < len(path) {
-        if path[i] == "/" { last = i }
+    while true {
+        let c = str.char_at(path, i)
+        if c == "" { break }
+        if c == "/" { last = i }
         i = i + 1
     }
     if last < 0 { return path }
-    return str.substring(path, last + 1, len(path))
+    let out = ""
+    let j = last + 1
+    while true {
+        let c = str.char_at(path, j)
+        if c == "" { break }
+        out = out + c
+        j = j + 1
+    }
+    return out
 }
 
 fn stem_of(path) {
     let base = basename(path)
     if str.ends_with(base, ".toml") {
+        // ".toml" is a 5-unit ASCII suffix in both byte and char units,
+        // and len(base) - 5 lands on its first char boundary either
+        // way, so this substring is safe on a non-ASCII stem.
         return str.substring(base, 0, len(base) - 5)
     }
     return base

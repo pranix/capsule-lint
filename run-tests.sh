@@ -76,6 +76,41 @@ echo "$OUT"
 [ "$RC" -eq 1 ] || { echo "FAIL: no-args run must exit 1 (got $RC)"; exit 1; }
 echo "$OUT" | grep -qF "usage: capsule-lint.crush" || { echo "FAIL: no-args run must print usage"; exit 1; }
 
+echo "--- non-ASCII paths and fields do not crash ---"
+# Regression: basename looped i < len(path) (bytes on 0.13.0) over
+# path[i] (chars), so any multi-byte path argument crashed with
+# [runtime] array index out of range before checking anything.
+# valid_pkg_name / valid_rev had the same mixing on field values.
+NONASCII_TMP="$(mktemp -d)"
+for dir in "café" "日本語" "📦capsule" "plain-ascii"; do
+    mkdir -p "$NONASCII_TMP/$dir"
+    cp "$FIXTURES/capsule-lint.toml" "$NONASCII_TMP/$dir/capsule-lint.toml"
+    OUT="$(LINT "$NONASCII_TMP" "$dir/capsule-lint.toml")"
+    echo "$OUT"
+    echo "$OUT" | grep -qF "capsule-lint: PASS (1 versions, latest 0.1.0)" || { echo "FAIL: entry under $dir/ must PASS"; exit 1; }
+done
+
+# Non-ASCII filename stem + name field: graceful FAIL, not a crash.
+sed 's/^name = .*/name = "café"/' "$FIXTURES/capsule-lint.toml" > "$NONASCII_TMP/café.toml"
+set +e
+OUT="$(LINT "$NONASCII_TMP" "café.toml" 2>&1)"
+RC=$?
+set -e
+echo "$OUT"
+[ "$RC" -eq 1 ] || { echo "FAIL: non-ASCII name must exit 1 (got $RC)"; exit 1; }
+echo "$OUT" | grep -qF "FAIL café: invalid name" || { echo "FAIL: non-ASCII name must report invalid name"; exit 1; }
+
+# 40-byte rev with one multi-byte char (39 chars): graceful FAIL.
+sed 's/^rev = .*/rev = "0123456789abcdef0123456789abcdef012345é"/' "$FIXTURES/capsule-lint.toml" > "$NONASCII_TMP/capsule-lint.toml"
+set +e
+OUT="$(LINT "$NONASCII_TMP" capsule-lint.toml 2>&1)"
+RC=$?
+set -e
+echo "$OUT"
+[ "$RC" -eq 1 ] || { echo "FAIL: non-ASCII rev must exit 1 (got $RC)"; exit 1; }
+echo "$OUT" | grep -qF "rev must be a 40-char lowercase hex SHA" || { echo "FAIL: non-ASCII rev must report rev error"; exit 1; }
+rm -rf "$NONASCII_TMP"
+
 echo ""
 echo "=== 3. Upstream registry run (skipped if no capsules checkout) ==="
 if [ -d "$CAPSULES_DIR/packages" ]; then
