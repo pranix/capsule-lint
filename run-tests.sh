@@ -31,7 +31,7 @@ if ! echo "$CAPS_OUT" | grep -qF "needs these grants to run:"; then
     echo "FAIL: capsule-lint must declare its grants (expected --fs)"
     exit 1
 fi
-if ! echo "$CAPS_OUT" | grep -qF "    --fs: fs.exists, fs.read"; then
+if ! echo "$CAPS_OUT" | grep -qE "^    --fs(-read-only)?: fs\.exists, fs\.read$"; then
     echo "FAIL: capsule-lint must need exactly --fs: fs.exists, fs.read"
     exit 1
 fi
